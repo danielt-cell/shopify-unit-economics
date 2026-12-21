@@ -11,7 +11,10 @@ import pathlib
 
 import pandas as pd
 
+from . import cohorts as C
 from . import filings as F
+from . import market as M
+from . import people as P
 from . import xbrl as X
 from .sec import SECClient
 
@@ -126,12 +129,28 @@ def refresh(data_dir: str | pathlib.Path = "data", client: SECClient | None = No
     xa.to_csv(data_dir / "annual_xbrl.csv")
     reconciliation(kpis, xa, xq).to_csv(data_dir / "reconciliation.csv", index=False)
 
+    coh_path = data_dir / "cohort_points.csv"
+    old_coh = pd.read_csv(coh_path) if coh_path.exists() and not full else pd.DataFrame(columns=C.POINT_COLS)
+    coh = C.refresh_cohort_points(client, kpis, cand, old_coh, log=log)
+    coh.to_csv(coh_path, index=False)
+
+    hc_path = data_dir / "headcount.csv"
+    old_hc = pd.read_csv(hc_path) if hc_path.exists() and not full else pd.DataFrame(columns=P.HEADCOUNT_COLS)
+    hc = P.refresh_headcount(client, kpis, cand, old_hc, log=log)
+    hc.to_csv(hc_path, index=False)
+
+    panel = M.refresh_market(data_dir, log=log)  # official e-commerce statistics (not SEC)
+
     meta = {
         "refreshed_at_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M"),
         "latest_quarter": q["quarter"].iloc[-1],
         "latest_filing_date": str(kpis.dropna(subset=["gmv"])["filing_date"].max()),
         "new_filings_parsed": int(len(new)),
         "quarters": int(len(q)),
+        "cohort_charts": sorted(int(x) for x in coh["chart_fy"].unique()),
+        "headcount_years": sorted(int(x) for x in hc["fy"]),
+        "market_panel_through": str(panel.pivot_table(index="period_end", columns="market", values="usd").dropna().index.max())[:10]
+        if panel is not None else None,  # last quarter with every market
     }
     (data_dir / "metadata.json").write_text(json.dumps(meta, indent=2))
     log(json.dumps(meta))

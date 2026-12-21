@@ -1,0 +1,8 @@
+market,year,value,currency,note,source
+Japan,2019,10051500000000,JPY,"derived: 2020 value / 1.2171 (the +21.71% growth METI reported for 2020)",https://netshop.impress.co.jp/node/8952
+Japan,2020,12233300000000,JPY,"METI B2C e-commerce, goods (物販系分野)",https://netshop.impress.co.jp/node/8952
+Japan,2021,13286500000000,JPY,"METI B2C e-commerce, goods (物販系分野)",https://netshop.impress.co.jp/node/10057
+Japan,2022,13999700000000,JPY,"METI B2C e-commerce, goods (物販系分野)",https://netshop.impress.co.jp/node/11331
+Japan,2023,14676000000000,JPY,"METI B2C e-commerce, goods (物販系分野)",https://netshop.impress.co.jp/node/12809
+Japan,2024,15219400000000,JPY,"METI B2C e-commerce, goods (物販系分野)",https://netshop.impress.co.jp/node/14687
+Japan,2025,15823300000000,JPY,"METI B2C e-commerce, goods (物販系分野)",https://netshop.impress.co.jp/index.php/n/2026/10/21/16900

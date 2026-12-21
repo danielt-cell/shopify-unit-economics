@@ -40,7 +40,7 @@ jobs:
 
       - name: Commit if the data changed
         run: |
-          if git diff --quiet -- data/quarterly.csv data/filing_kpis.csv data/annual_xbrl.csv; then
+          if git diff --quiet -- data/quarterly.csv data/filing_kpis.csv data/annual_xbrl.csv data/cohort_points.csv data/headcount.csv data/market_panel.csv && [ -z "$(git status --porcelain -- data/cohort_points.csv data/headcount.csv data/market_panel.csv)" ]; then
             echo "No new data."
             exit 0
           fi

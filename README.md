@@ -18,6 +18,9 @@ An automated dashboard of Shopify's merchant unit economics (LTV/CAC, CAC paybac
 - **LTV build:** revenue per merchant (subscription vs merchant solutions) × gross margin = gross profit per merchant, ÷ churn = LTV
 - **CAC build:** sales & marketing (advertising vs other) ÷ gross new merchants (net adds + replaced churn) = CAC, and the payback in months
 - **GMV economics:** GMV, growth, take rate by revenue stream, GMV per merchant, merchant count
+- **Cohorts:** revenue by merchant cohort (read from the chart in each annual filing): revenue retention of existing and mature merchants, how each cohort ramps, gross profit returned per $ of S&M by cohort, and revenue by merchant tenure
+- **People:** workforce productivity from the year-end headcount in each annual filing: revenue, gross profit, EBIT, free cash flow, GMV and merchants per employee, operating spend per employee by function, stock-based compensation, and revenue growth vs headcount growth
+- **Market share:** Shopify GMV against e-commerce in the major markets with official statistics (US, EU-27, UK, Japan, Canada; ex-China), as a share index since 2019 and as a growth gap: is Shopify gaining or losing share?
 - **Sensitivity:** LTV/CAC and payback across the two inputs Shopify does not disclose (churn, and the share of S&M spent on acquisition)
 - **Cross-check:** an aggregate payback (S&M ÷ incremental gross profit) that needs no merchant-count or churn assumption
 - **Data & method:** every quarter with a link to its source filing, plus a reconciliation of text-extracted values against XBRL
@@ -27,7 +30,8 @@ An automated dashboard of Shopify's merchant unit economics (LTV/CAC, CAC paybac
 ```
 SEC EDGAR ──► submissions API ──► list of 10-Q / 10-K / 40-F / 6-K filings
           ├─► XBRL companyfacts ──► revenue, gross profit, S&M, advertising (GAAP, tagged)
-          └─► filing documents ──► MD&A tables: GMV, MRR, revenue by stream; AIF: merchant counts
+          └─► filing documents ──► MD&A tables: GMV, MRR, revenue by stream; AIF: merchant counts;
+                                   annual "Revenue by Cohort" chart image ──► cohort revenue
                                      │
                      unit detection (thousands vs millions), plausibility bands,
                      Q4 = FY − Q1..Q3, reconciliation vs XBRL (57/57 checks agree)
@@ -67,6 +71,9 @@ app.py                      Streamlit dashboard
 src/shopify_ue/sec.py       EDGAR client (rate limit, retries, archive cache)
 src/shopify_ue/xbrl.py      XBRL companyfacts → annual and quarterly GAAP lines
 src/shopify_ue/filings.py   MD&A/AIF text → GMV, MRR, revenue mix, merchant counts
+src/shopify_ue/cohorts.py   "Revenue by Cohort" chart image → cohort revenue and cohort metrics
+src/shopify_ue/people.py    annual filing text → year-end headcount; results per employee
+src/shopify_ue/market.py    official e-commerce statistics → major-markets panel; Shopify share index
 src/shopify_ue/build.py     incremental refresh → data/*.csv
 src/shopify_ue/metrics.py   unit economics, merchant estimate, sensitivity
 scripts/refresh_data.py     CLI entry point used by the GitHub Action

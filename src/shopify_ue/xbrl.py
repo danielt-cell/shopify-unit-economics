@@ -24,6 +24,9 @@ TAGS = {
     "sbc": ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"],
     "cfo": ["NetCashProvidedByUsedInOperatingActivities"],
     "capex": ["PaymentsToAcquirePropertyPlantAndEquipment"],
+    # one-offs inside operating income: office/lease impairments and the 2023 logistics sale write-down
+    "impairment": ["AssetImpairmentCharges", "OtherAssetImpairmentCharges"],
+    "disposal_writedown": ["DisposalGroupNotDiscontinuedOperationLossGainOnWriteDown"],
 }
 
 
