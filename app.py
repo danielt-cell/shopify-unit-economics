@@ -1,4 +1,4 @@
-"""Shopify unit economics dashboard - Streamlit.
+"""Shopify dashboard - Streamlit.
 
 Data: SEC EDGAR (XBRL company facts + MD&A text of 10-Q/10-K/40-F/6-K filings),
 refreshed by GitHub Actions and on demand from the sidebar.
@@ -35,7 +35,7 @@ S4 = "#f2a600"  # slot 4: adjacent-pair use only (stacked bars), never scatter
 S5 = "#ee7fac"  # slot 5: same rule
 FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
 
-st.set_page_config(page_title="Shopify Unit Economics", layout="wide")
+st.set_page_config(page_title="Shopify Dashboard", layout="wide")
 st.markdown(
     """<style>
     [data-testid="stMetricValue"] {font-size: 1.7rem;}
@@ -248,7 +248,7 @@ hist = df.loc[:i].dropna(subset=["ltv_cac"])
 
 # ---------------------------------------------------------------- header
 
-st.title("Shopify unit economics")
+st.title("Shopify dashboard")
 st.caption(
     f"As of **{asof}** (trailing twelve months) · Source: SEC EDGAR, Shopify Inc. (CIK 1594805): "
     f"XBRL financial data and MD&A of 10-Q / 10-K / 40-F / 6-K filings · Customer = paying merchant"
