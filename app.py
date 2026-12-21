@@ -119,6 +119,11 @@ def load_cohorts(mtime: float):
     return ann, v, C.yearly(v, ann), tri, C.multiples(v)
 
 
+@st.cache_data(show_spinner=False)
+def sens_grid(q: pd.DataFrame, a: Assumptions, churns: tuple, shares: tuple, field: str) -> pd.DataFrame:
+    return sensitivity(q, a, list(churns), list(shares), field)
+
+
 def _csv(name: str, **kw) -> pd.DataFrame:
     return pd.read_csv(DATA / name, **kw)
 
@@ -207,18 +212,21 @@ def table_of(df: pd.DataFrame, cols: dict[str, tuple[str, callable]]) -> pd.Data
 
 with st.sidebar:
     st.header("Assumptions")
-    st.caption("Shopify does not disclose churn or new-merchant counts. Set them here; every chart recomputes.")
-    churn = st.slider("Annual merchant churn", 0.05, 0.60, 0.30, 0.01, format="%.2f",
-                      help="Share of the average paying-merchant base lost per year. Drives gross adds (CAC) and lifetime (LTV).")
-    acq = st.slider("Share of S&M spent on acquisition", 0.40, 1.00, 1.00, 0.05, format="%.2f",
-                    help="100% treats all sales & marketing as customer acquisition (conservative CAC).")
-    uplift = st.slider("MRR per merchant uplift from 2023 price increase", 0.0, 0.40, 0.20, 0.01, format="%.2f",
-                       help="Used to estimate merchant counts after Shopify stopped disclosing them (FY2021). "
-                            "~20% keeps the merchant base flat through the Q2 2023 repricing.")
-    with st.expander("Advanced LTV settings"):
-        disc = st.slider("Discount rate", 0.0, 0.20, 0.0, 0.01, format="%.2f")
-        growth = st.slider("Annual gross-profit growth per retained merchant", 0.0, 0.20, 0.0, 0.01, format="%.2f",
-                           help="Expansion from merchants growing GMV on the platform.")
+    st.caption("Shopify does not disclose churn or new-merchant counts. Set them here and press **Apply**; every chart "
+               "recomputes.")
+    with st.form("assumptions", border=False):
+        churn = st.slider("Annual merchant churn", 0.05, 0.60, 0.30, 0.01, format="%.2f",
+                          help="Share of the average paying-merchant base lost per year. Drives gross adds (CAC) and lifetime (LTV).")
+        acq = st.slider("Share of S&M spent on acquisition", 0.40, 1.00, 1.00, 0.05, format="%.2f",
+                        help="100% treats all sales & marketing as customer acquisition (conservative CAC).")
+        uplift = st.slider("MRR per merchant uplift from 2023 price increase", 0.0, 0.40, 0.20, 0.01, format="%.2f",
+                           help="Used to estimate merchant counts after Shopify stopped disclosing them (FY2021). "
+                                "~20% keeps the merchant base flat through the Q2 2023 repricing.")
+        with st.expander("Advanced LTV settings"):
+            disc = st.slider("Discount rate", 0.0, 0.20, 0.0, 0.01, format="%.2f")
+            growth = st.slider("Annual gross-profit growth per retained merchant", 0.0, 0.20, 0.0, 0.01, format="%.2f",
+                               help="Expansion from merchants growing GMV on the platform.")
+        st.form_submit_button("Apply", type="primary", width="stretch")
     a = Assumptions(annual_churn=churn, acquisition_share=acq, arpu_uplift=uplift, discount_rate=disc, gp_growth=growth)
 
     st.divider()
@@ -1359,7 +1367,7 @@ with tab_sens:
         (c1, "ltv_cac", "LTV / CAC", "{:.1f}x", 3.0, True),
         (c2, "payback_months", "CAC payback (months)", "{:.1f}", 12.0, False),
     ]:
-        grid = sensitivity(q, a, churns, shares, field)
+        grid = sens_grid(q, a, tuple(churns), tuple(shares), field)
         z = grid.values
         lo, hi = float(min(z.min(), mid)), float(max(z.max(), mid))
         m = (mid - lo) / (hi - lo) if hi > lo else 0.5
