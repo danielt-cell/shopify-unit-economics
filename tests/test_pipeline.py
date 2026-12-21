@@ -9,6 +9,9 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from shopify_ue import cohorts as C  # noqa: E402
 from shopify_ue import market as MK  # noqa: E402
+from shopify_ue import owner as O  # noqa: E402
+from shopify_ue import payments as PM  # noqa: E402
+from shopify_ue import peers as PR  # noqa: E402
 from shopify_ue import people as P  # noqa: E402
 from shopify_ue.filings import extract_kpis, extract_merchant_count, html_to_text, row_values  # noqa: E402
 from shopify_ue.metrics import Assumptions, compute  # noqa: E402
@@ -220,3 +223,97 @@ def test_market_panel_quality():
     # US Census e-commerce is the anchor of the panel: quarterly values in a sane range
     us = p[(p.market == "US") & (p.period_end >= "2024-01-01")]["usd"]
     assert us.between(2e11, 6e11).all()
+
+
+# ---------------------------------------------------------------- payments, per share, credit, peers
+
+@pytest.mark.parametrize("text,end,pen,gmv", [
+    ("an increase in our Shopify Payments penetration rate, which was 42.0% , resulting in GMV of $ 5.8 billion that was "
+     "facilitated using Shopify Payments for the three months ended June 30, 2019 . This compares", "2019-06-30", 0.42, 5.8e9),
+    ("For the three months ended September 30, 2026, the Shopify Payments penetration rate was 68%, resulting in GMV of "
+     "$81.4 billion that was facilitated using Shopify Payments.", "2026-09-30", 0.68, 81.4e9),
+])
+def test_payments_sentence(text, end, pen, gmv):
+    out = PM.extract(text, pd.Timestamp(end), "Q")
+    assert out["penetration"] == pytest.approx(pen) and out["payments_gmv"] == pytest.approx(gmv)
+
+
+def test_payments_other_quarter_ignored():
+    text = ("For the three months ended June 30, 2024, the Shopify Payments penetration rate was 61%, resulting in GMV of "
+            "$41.1 billion that was facilitated using Shopify Payments.")
+    assert PM.extract(text, pd.Timestamp("2025-06-30"), "Q") == {}
+
+
+def test_payments_annual_sentence():
+    text = ("For the year ended December 31, 2025, the Shopify Payments penetration rate was 65.6%, resulting in GMV of "
+            "$248.1 billion that was facilitated using Shopify Payments. This compares to a penetration rate of 61.9%, "
+            "resulting in GMV of $181.0 billion")
+    out = PM.extract(text, pd.Timestamp("2025-12-31"), "FY")
+    assert out["fy_payments_gmv"] == pytest.approx(248.1e9) and out["prior_fy_payments_gmv"] == pytest.approx(181.0e9)
+
+
+def test_eight_quarter_row():
+    text = "Transaction and loan losses | 14,083 | | | 8,636 | | 7,399 | 4,733 | 4,401 | 3,034 | 2,170 | 1,881 |"
+    assert PM.quarter_history(text)[:2] == [14083.0, 8636.0]
+    assert PM.quarter_history("Transaction and loan losses | 3.0 | % | 1.7 | % | 1.9 | % | 1.3 | % | 1 | 2 | 3 | 4 |") == []
+
+
+def test_payments_data_quality():
+    pq = PM.quarterly(pd.read_csv(DATA / "payments.csv"))
+    q = pd.read_csv(DATA / "quarterly.csv", index_col="period_end", parse_dates=True)
+    j = pq.join(q["gmv"]).dropna(subset=["payments_gmv"])
+    assert len(j) >= 34  # Q1 2018 onwards
+    pen = j.payments_gmv / j.gmv
+    assert pen.between(0.35, 0.80).all()
+    stated = j.dropna(subset=["penetration"])
+    assert ((pen.loc[stated.index] - stated.penetration).abs() < 0.011).all()  # stated rate is rounded to 1%
+    # quarters add up to the stated full years
+    raw = pd.read_csv(DATA / "payments.csv")
+    for _, r in raw[(raw.period_type == "FY") & raw.payments_gmv.notna()].iterrows():
+        yr = pq.loc[str(pd.Timestamp(r.period_end).year), "payments_gmv"]
+        if yr.notna().sum() == 4:
+            assert yr.sum() == pytest.approx(r.payments_gmv, rel=0.01)
+    tll = pq["tll"].dropna()
+    assert tll.index.min() <= pd.Timestamp("2018-06-30") and (tll > 0).all()
+
+
+def test_take_rate_decomposition_adds_up():
+    pv = O.payments(PM.quarterly(pd.read_csv(DATA / "payments.csv")),
+                    pd.read_csv(DATA / "quarterly.csv", index_col="period_end"))
+    d = pv.dropna(subset=["d_take_rate"])
+    assert ((d.penetration_effect + d.rate_effect - d.d_take_rate).abs() < 1e-12).all()
+
+
+def test_shares_split_adjusted():
+    sh = pd.read_csv(DATA / "shares.csv", index_col=0)
+    d = sh["diluted_shares"].loc["2016":]
+    assert d.between(0.8e9, 1.5e9).all()  # all in post-split units
+    assert (d.pct_change().dropna().abs() < 0.2).all()
+
+
+def test_per_share_identities():
+    ps = O.per_share(pd.read_csv(DATA / "annual_xbrl.csv", index_col=0), pd.read_csv(DATA / "shares.csv", index_col=0),
+                     pd.read_csv(DATA / "balance_sheet.csv", index_col=0),
+                     pd.read_csv(DATA / "quarterly.csv", index_col="period_end"))
+    assert ps.index.min() == O.FIRST_FY and ps["fcf_ps"].notna().all()
+    assert ((ps.fcf_ps - ps.sbc_ps - ps.fcf_less_sbc_ps).abs() < 1e-9).all()
+
+
+def test_credit_tables():
+    pq = PM.quarterly(pd.read_csv(DATA / "payments.csv"))
+    t, b = O.credit(pq, pd.read_csv(DATA / "quarterly.csv", index_col="period_end"),
+                    pd.read_csv(DATA / "balance_sheet.csv", index_col=0), pd.read_csv(DATA / "annual_xbrl.csv", index_col=0))
+    assert t["tll_bps_gmv"].dropna().between(1, 40).all()
+    assert b["allowance_pct_gross"].dropna().between(0.01, 0.30).all()
+    assert b["capital_receivables"].is_monotonic_increasing
+
+
+def test_peers_metrics():
+    pm = PR.metrics(pd.read_csv(DATA / "peers.csv"))
+    assert set(PR.PEERS) <= set(pm.company)
+    shop = pm[pm.company == "Shopify"].set_index("fy")
+    a = pd.read_csv(DATA / "annual_xbrl.csv", index_col=0)
+    a.index = pd.to_datetime(a.index).year
+    common = shop.index.intersection(a.index)
+    assert (shop.loc[common, "revenue"] - a.loc[common, "revenue"]).abs().max() < 1e6  # same source, same figures
+    assert pm["share_growth"].dropna().abs().max() <= 0.5

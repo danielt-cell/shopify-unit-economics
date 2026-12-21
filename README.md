@@ -21,6 +21,10 @@ An automated dashboard of Shopify's merchant unit economics (LTV/CAC, CAC paybac
 - **Cohorts:** revenue by merchant cohort (read from the chart in each annual filing): revenue retention of existing and mature merchants, how each cohort ramps, gross profit returned per $ of S&M by cohort, and revenue by merchant tenure
 - **People:** workforce productivity from the year-end headcount in each annual filing: revenue, gross profit, EBIT, free cash flow, GMV and merchants per employee, operating spend per employee by function, stock-based compensation, and revenue growth vs headcount growth
 - **Market share:** Shopify GMV against e-commerce in the major markets with official statistics (US, EU-27, UK, Japan, Canada; ex-China), as a share index since 2019 and as a growth gap: is Shopify gaining or losing share?
+- **Per share:** revenue, gross profit and free cash flow per diluted share (split-adjusted), FCF after stock-based comp, dilution, SBC burden and net cash per share
+- **Credit risk:** transaction and loan losses (quarterly, as bps of GMV and Payments GMV, % of gross profit) and the Shopify Capital book against equity and revenue
+- **Peers:** BigCommerce, Wix, Etsy, Global-E and Amazon vs Shopify on growth, margins, FCF − SBC, SBC, cost mix and dilution (SEC XBRL)
+- **Shopify Payments** (in GMV & take rate): Payments GMV and penetration each quarter, and the merchant solutions take rate split into a penetration effect and a rate effect
 - **Sensitivity:** LTV/CAC and payback across the two inputs Shopify does not disclose (churn, and the share of S&M spent on acquisition)
 - **Cross-check:** an aggregate payback (S&M ÷ incremental gross profit) that needs no merchant-count or churn assumption
 - **Data & method:** every quarter with a link to its source filing, plus a reconciliation of text-extracted values against XBRL
@@ -74,6 +78,9 @@ src/shopify_ue/filings.py   MD&A/AIF text → GMV, MRR, revenue mix, merchant co
 src/shopify_ue/cohorts.py   "Revenue by Cohort" chart image → cohort revenue and cohort metrics
 src/shopify_ue/people.py    annual filing text → year-end headcount; results per employee
 src/shopify_ue/market.py    official e-commerce statistics → major-markets panel; Shopify share index
+src/shopify_ue/payments.py  MD&A text → Payments GMV and penetration; transaction and loan losses
+src/shopify_ue/owner.py     per-share economics, take-rate decomposition, credit tables
+src/shopify_ue/peers.py     peer XBRL companyfacts → margins, growth, FCF, dilution
 src/shopify_ue/build.py     incremental refresh → data/*.csv
 src/shopify_ue/metrics.py   unit economics, merchant estimate, sensitivity
 scripts/refresh_data.py     CLI entry point used by the GitHub Action

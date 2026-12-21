@@ -14,6 +14,8 @@ import pandas as pd
 from . import cohorts as C
 from . import filings as F
 from . import market as M
+from . import payments as PM
+from . import peers as PR
 from . import people as P
 from . import xbrl as X
 from .sec import SECClient
@@ -122,8 +124,11 @@ def refresh(data_dir: str | pathlib.Path = "data", client: SECClient | None = No
     kpis = kpis.sort_values(["filing_date", "accession"])
     kpis.to_csv(kpi_path, index=False)
 
-    facts = X.duration_facts(X.fetch_companyfacts(client))
+    companyfacts = X.fetch_companyfacts(client)
+    facts = X.duration_facts(companyfacts)
     xa, xq = X.annual(facts), X.quarterly(facts)
+    X.shares(companyfacts).to_csv(data_dir / "shares.csv")
+    X.instants(companyfacts).to_csv(data_dir / "balance_sheet.csv")
     q = build_quarterly(kpis, xq, xa)
     q.to_csv(data_dir / "quarterly.csv")
     xa.to_csv(data_dir / "annual_xbrl.csv")
@@ -139,6 +144,16 @@ def refresh(data_dir: str | pathlib.Path = "data", client: SECClient | None = No
     hc = P.refresh_headcount(client, kpis, cand, old_hc, log=log)
     hc.to_csv(hc_path, index=False)
 
+    pay_path = data_dir / "payments.csv"
+    old_pay = pd.read_csv(pay_path) if pay_path.exists() and not full else pd.DataFrame(columns=PM.COLS)
+    pay = PM.refresh_payments(client, kpis, old_pay, log=log)
+    pay.to_csv(pay_path, index=False)
+
+    try:  # peer XBRL (SEC); a failure keeps the last saved file
+        PR.refresh_peers(client, log=log).to_csv(data_dir / "peers.csv", index=False)
+    except Exception as e:
+        log(f"  peers: refresh failed ({e}); keeping previous file")
+
     panel = M.refresh_market(data_dir, log=log)  # official e-commerce statistics (not SEC)
 
     meta = {
@@ -149,6 +164,7 @@ def refresh(data_dir: str | pathlib.Path = "data", client: SECClient | None = No
         "quarters": int(len(q)),
         "cohort_charts": sorted(int(x) for x in coh["chart_fy"].unique()),
         "headcount_years": sorted(int(x) for x in hc["fy"]),
+        "payments_quarters": int(PM.quarterly(pay)["payments_gmv"].notna().sum()),
         "market_panel_through": str(panel.pivot_table(index="period_end", columns="market", values="usd").dropna().index.max())[:10]
         if panel is not None else None,  # last quarter with every market
     }

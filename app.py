@@ -19,6 +19,9 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from shopify_ue import cohorts as C  # noqa: E402
 from shopify_ue import market as MK  # noqa: E402
+from shopify_ue import owner as O  # noqa: E402
+from shopify_ue import payments as PM  # noqa: E402
+from shopify_ue import peers as PR  # noqa: E402
 from shopify_ue import people as P  # noqa: E402
 from shopify_ue.metrics import Assumptions, compute, sensitivity  # noqa: E402
 
@@ -114,6 +117,32 @@ def load_cohorts(mtime: float):
     v = C.values(pd.read_csv(DATA / "cohort_points.csv"), ann["revenue"])
     tri = C.triangle(v, ann)
     return ann, v, C.yearly(v, ann), tri, C.multiples(v)
+
+
+def _csv(name: str, **kw) -> pd.DataFrame:
+    return pd.read_csv(DATA / name, **kw)
+
+
+@st.cache_data(show_spinner=False)
+def load_per_share(mtime: float) -> pd.DataFrame:
+    return O.per_share(_csv("annual_xbrl.csv", index_col=0), _csv("shares.csv", index_col=0),
+                       _csv("balance_sheet.csv", index_col=0), _csv("quarterly.csv", index_col="period_end"))
+
+
+@st.cache_data(show_spinner=False)
+def load_payments(mtime: float) -> pd.DataFrame:
+    return O.payments(PM.quarterly(_csv("payments.csv")), _csv("quarterly.csv", index_col="period_end"))
+
+
+@st.cache_data(show_spinner=False)
+def load_credit(mtime: float):
+    return O.credit(PM.quarterly(_csv("payments.csv")), _csv("quarterly.csv", index_col="period_end"),
+                    _csv("balance_sheet.csv", index_col=0), _csv("annual_xbrl.csv", index_col=0))
+
+
+@st.cache_data(show_spinner=False)
+def load_peers(mtime: float) -> pd.DataFrame:
+    return PR.metrics(_csv("peers.csv"))
 
 
 def data_mtime() -> float:
@@ -237,9 +266,9 @@ k[1].metric("Paying merchants (est.)", f"{cur.merchants / 1e6:.2f}M", delta(cur.
 k[2].metric("GMV per merchant (TTM)", usd(cur.gmv_per_merchant, 0), delta(cur.gmv_per_merchant, prev.gmv_per_merchant), border=True)
 k[3].metric("Take rate (revenue / GMV)", pct(cur.take_rate, 2), delta(cur.take_rate, prev.take_rate, "pp2"), border=True)
 
-tab_over, tab_coh, tab_ppl, tab_mkt, tab_ltv, tab_cac, tab_gmv, tab_sens, tab_data = st.tabs(
-    ["Overview", "Cohorts", "People", "Market share", "LTV build", "CAC build", "GMV & take rate", "Sensitivity",
-     "Data & method"])
+(tab_over, tab_coh, tab_ppl, tab_mkt, tab_ps, tab_cr, tab_peer, tab_ltv, tab_cac, tab_gmv, tab_sens,
+ tab_data) = st.tabs(["Overview", "Cohorts", "People", "Market share", "Per share", "Credit risk", "Peers", "LTV build",
+                      "CAC build", "GMV & take rate", "Sensitivity", "Data & method"])
 
 # ---------------------------------------------------------------- overview
 with tab_over:
@@ -734,6 +763,348 @@ with tab_mkt:
             + "Missing from the panel: India, Brazil, Mexico, South Korea, Southeast Asia, Australia and other markets "
               "without comparable official series, several of them growing faster than the panel.")
 
+# ---------------------------------------------------------------- per share
+
+
+def ps_fmt(x: float, d: int = 2) -> str:
+    """Per-share dollars: $1.54, −$0.15."""
+    if pd.isna(x):
+        return "n/a"
+    return f"{'−' if x < 0 else ''}${abs(x):,.{d}f}"
+
+
+with tab_ps:
+    ps = load_per_share(data_mtime())
+    L = int(ps.index.max())
+    cur_s, prev_s = ps.loc[L], ps.loc[L - 1]
+    F0, R0 = int(ps.index.min()), 2021  # first public full year; post-pandemic reset
+    yrs_all, yrs_r = L - F0, L - R0
+
+    st.subheader("What one share owns")
+    st.caption(
+        "Fiscal years, per weighted-average **diluted** share, adjusted for the 10-for-1 split of June 2022 (XBRL). "
+        "Free cash flow = operating cash flow − capital expenditure. Stock-based compensation (SBC) is a real cost to owners: "
+        "it is paid in new shares instead of cash, so **FCF − SBC** is the cash an owner keeps if Shopify bought back the "
+        "shares it issues. Shopify has never repurchased shares. This tab ignores the as-of quarter.")
+
+    k = st.columns(4)
+    k[0].metric(f"Free cash flow per share ({L})", ps_fmt(cur_s.fcf_ps), delta(cur_s.fcf_ps, prev_s.fcf_ps), border=True)
+    k[1].metric("FCF − SBC per share", ps_fmt(cur_s.fcf_less_sbc_ps), delta(cur_s.fcf_less_sbc_ps, prev_s.fcf_less_sbc_ps),
+                border=True, help="Free cash flow after charging stock-based compensation as if paid in cash.")
+    k[2].metric("Revenue per share", ps_fmt(cur_s.revenue_ps), delta(cur_s.revenue_ps, prev_s.revenue_ps), border=True)
+    k[3].metric("Diluted shares", f"{cur_s.diluted_shares / 1e9:.3f}B", f"{cur_s.share_growth:+.1%} YoY",
+                delta_color="inverse", border=True)
+    k = st.columns(4)
+    k[0].metric("SBC % of revenue", pct(cur_s.sbc_pct_rev), delta(cur_s.sbc_pct_rev, prev_s.sbc_pct_rev, "pp"),
+                delta_color="inverse", border=True)
+    k[1].metric("SBC % of free cash flow", pct(cur_s.sbc_pct_fcf, 0), delta(cur_s.sbc_pct_fcf, prev_s.sbc_pct_fcf, "pp"),
+                delta_color="inverse", border=True)
+    k[2].metric("Gross profit per share", ps_fmt(cur_s.gross_profit_ps), delta(cur_s.gross_profit_ps, prev_s.gross_profit_ps),
+                border=True)
+    k[3].metric("Net cash per share (year-end)", ps_fmt(cur_s.net_cash_ps), delta(cur_s.net_cash_ps, prev_s.net_cash_ps),
+                border=True, help="Cash + marketable securities − convertible notes. Excludes equity stakes (e.g. Affirm, "
+                                  "Global-E, Klaviyo) and the Shopify Capital loan book.")
+
+    rev_cagr = O.cagr(ps.loc[F0, "revenue"], cur_s.revenue, yrs_all)
+    rps_cagr = O.cagr(ps.loc[F0, "revenue_ps"], cur_s.revenue_ps, yrs_all)
+    rev_cagr_r = O.cagr(ps.loc[R0, "revenue"], cur_s.revenue, yrs_r)
+    rps_cagr_r = O.cagr(ps.loc[R0, "revenue_ps"], cur_s.revenue_ps, yrs_r)
+    sh_cagr = O.cagr(ps.loc[F0, "diluted_shares"], cur_s.diluted_shares, yrs_all)
+    sh_cagr_r = O.cagr(ps.loc[R0, "diluted_shares"], cur_s.diluted_shares, yrs_r)
+    st.markdown((
+        f"- **Dilution has nearly stopped.** The diluted share count grew {sh_cagr:.1%} a year from {F0} to {L} "
+        f"(+{cur_s.diluted_shares / ps.loc[F0, 'diluted_shares'] - 1:.0%} in total), mostly before {R0}; since {R0} it has grown "
+        f"{sh_cagr_r:.1%} a year. Revenue per share compounded at {rps_cagr:.0%} a year since {F0} vs {rev_cagr:.0%} for revenue; "
+        f"since {R0} the two are {rps_cagr_r:.1%} and {rev_cagr_r:.1%}, so owners now keep almost all of the growth.\n"
+        f"- **Cash per share:** free cash flow per share was {ps_fmt(cur_s.fcf_ps)} in {L} "
+        f"({ps_fmt(ps.loc[R0, 'fcf_ps'])} in {R0}); after charging SBC it is {ps_fmt(cur_s.fcf_less_sbc_ps)} "
+        f"({ps_fmt(ps.loc[R0, 'fcf_less_sbc_ps'])} in {R0}).\n"
+        f"- **SBC burden:** stock-based compensation was {pct(cur_s.sbc_pct_rev)} of revenue and {pct(cur_s.sbc_pct_fcf, 0)} of "
+        f"free cash flow in {L}, down from a peak of {pct(ps.sbc_pct_rev.max())} of revenue in {int(ps.sbc_pct_rev.idxmax())}.\n"
+        f"- **GAAP earnings are noisy:** net income per share was {ps_fmt(cur_s.net_income_ps)} in {L}, but it swings with "
+        f"mark-to-market gains and losses on equity stakes (net loss of {usd(-ps.loc[2022, 'net_income'])} in 2022, "
+        f"mostly from those stakes), so this tab leans on cash flow."
+    ).replace("$", "\\$"))
+
+    yrs = ps.index
+    c1, c2 = st.columns(2)
+    with c1:
+        fig = go.Figure()
+        line(fig, yrs, ps.revenue_ps, "Revenue per share", S1, "$,.2f", short="Revenue")
+        line(fig, yrs, ps.gross_profit_ps, "Gross profit per share", S2, "$,.2f", short="Gross profit")
+        fig.update_layout(title=dict(text="Revenue and gross profit per diluted share", font=dict(color=INK, size=15)))
+        fig = style(fig, "$,.0f")
+        fig.update_xaxes(dtick=1)
+        show(fig, pd.DataFrame({"Revenue / share": ps.revenue_ps.map(ps_fmt), "Gross profit / share": ps.gross_profit_ps.map(ps_fmt),
+                                "GMV / share": ps.gmv_ps.map(lambda x: ps_fmt(x, 0)),
+                                "Revenue / share growth": ps.revenue_ps_growth.map(pct)}).rename_axis("Year"), "ps1")
+    with c2:
+        fig = go.Figure()
+        fig.add_bar(x=yrs, y=ps.fcf_ps, name="Free cash flow", marker_color=S1, hovertemplate="$%{y:,.2f}")
+        fig.add_bar(x=yrs, y=ps.fcf_less_sbc_ps, name="FCF − SBC", marker_color=S2, hovertemplate="$%{y:,.2f}")
+        fig.update_layout(barmode="group", title=dict(text="Free cash flow per diluted share", font=dict(color=INK, size=15)))
+        fig.update_traces(marker_line=dict(color="white", width=2))
+        fig = style(fig, "$,.2f")
+        fig.update_yaxes(rangemode="normal")
+        fig.update_xaxes(dtick=1)
+        show(fig, pd.DataFrame({"FCF / share": ps.fcf_ps.map(ps_fmt), "SBC / share": ps.sbc_ps.map(ps_fmt),
+                                "FCF − SBC / share": ps.fcf_less_sbc_ps.map(ps_fmt), "FCF": ps.fcf.map(usd),
+                                "SBC": ps.sbc.map(usd)}).rename_axis("Year"), "ps2")
+
+    c1, c2 = st.columns(2)
+    with c1:
+        fig = go.Figure()
+        fig.add_bar(x=yrs, y=ps.revenue_growth, name="Revenue", marker_color=S1, hovertemplate="%{y:.1%}")
+        fig.add_bar(x=yrs, y=ps.revenue_ps_growth, name="Revenue per share", marker_color=S2, hovertemplate="%{y:.1%}")
+        fig.update_layout(barmode="group", title=dict(text="Growth: revenue vs revenue per share", font=dict(color=INK, size=15)))
+        fig.update_traces(marker_line=dict(color="white", width=2))
+        fig = style(fig, ".0%")
+        fig.update_xaxes(dtick=1)
+        show(fig, pd.DataFrame({"Revenue growth": ps.revenue_growth.map(pct), "Revenue / share growth": ps.revenue_ps_growth.map(pct),
+                                "Dilution drag (pp)": ((ps.revenue_growth - ps.revenue_ps_growth) * 100).map(
+                                    lambda x: "n/a" if pd.isna(x) else f"{x:.1f}")}).rename_axis("Year"), "ps3")
+        st.caption("The gap between the bars is what dilution cost per-share growth that year.")
+    with c2:
+        fig = go.Figure()
+        fig.add_bar(x=yrs, y=ps.diluted_shares / 1e9, name="Diluted shares", marker_color=S1, customdata=ps.share_growth,
+                    hovertemplate="%{y:.3f}B (%{customdata:+.1%} YoY)")
+        fig.update_layout(title=dict(text="Weighted-average diluted shares (split-adjusted)", font=dict(color=INK, size=15)),
+                          showlegend=False)
+        fig = style(fig, ".2f")
+        fig.update_yaxes(ticksuffix="B")
+        fig.update_xaxes(dtick=1)
+        show(fig, pd.DataFrame({"Diluted": (ps.diluted_shares / 1e6).map("{:,.1f}M".format),
+                                "Basic": (ps.basic_shares / 1e6).map("{:,.1f}M".format),
+                                "YoY": ps.share_growth.map(lambda x: "n/a" if pd.isna(x) else f"{x:+.1%}")}).rename_axis("Year"), "ps4")
+        st.caption("In loss years diluted equals basic, because options and RSUs would reduce the loss per share.")
+
+    c1, c2 = st.columns(2)
+    with c1:
+        fig = go.Figure()
+        fig.add_bar(x=yrs, y=ps.sbc_pct_rev, name="SBC % of revenue", marker_color=S1, hovertemplate="%{y:.1%}")
+        fig.update_layout(title=dict(text="Stock-based compensation as % of revenue", font=dict(color=INK, size=15)),
+                          showlegend=False)
+        fig = style(fig, ".0%")
+        fig.update_xaxes(dtick=1)
+        show(fig, pd.DataFrame({"SBC % revenue": ps.sbc_pct_rev.map(pct), "SBC % FCF": ps.sbc_pct_fcf.map(lambda x: pct(x, 0)),
+                                "FCF margin": ps.fcf_margin.map(pct), "FCF − SBC margin": ps.fcf_less_sbc_margin.map(pct)}
+                               ).rename_axis("Year"), "ps5")
+    with c2:
+        fig = go.Figure()
+        fig.add_bar(x=yrs, y=ps.net_cash_ps, name="Net cash per share", marker_color=S1, hovertemplate="$%{y:,.2f}")
+        fig.update_layout(title=dict(text="Net cash per diluted share (year-end)", font=dict(color=INK, size=15)),
+                          showlegend=False)
+        fig = style(fig, "$,.2f")
+        fig.update_xaxes(dtick=1)
+        show(fig, pd.DataFrame({"Cash + securities": ps.cash_and_securities.map(usd),
+                                "Convertible notes": ps.convertible_debt.map(usd), "Net cash": ps.net_cash.map(usd),
+                                "Per share": ps.net_cash_ps.map(ps_fmt)}).rename_axis("Year"), "ps6")
+        st.caption("The $920M convertible notes were repaid at maturity in November 2025.")
+
+# ---------------------------------------------------------------- credit risk
+
+with tab_cr:
+    cq, cb = load_credit(data_mtime())
+    lq = cq.dropna(subset=["tll_ttm"])
+    cur_c, yago_c = lq.iloc[-1], lq.shift(4).iloc[-1]
+    bk = cb.iloc[-1]
+    bk_y = cb.loc[cb.index == bk.name - pd.DateOffset(years=1)]
+    bk_y = bk_y.iloc[0] if len(bk_y) else None
+
+    st.subheader("Credit and fraud risk")
+    st.caption(
+        "**Transaction and loan losses** is an operating expense line: chargebacks and fraud on Shopify Payments plus "
+        "expected credit losses on Shopify Capital's merchant cash advances and loans. It is read from the MD&A tables of "
+        "each filing (an eight-quarter table supplies 2018–2019); Q4 is the year minus Q1–Q3 when not stated. "
+        "**Capital book** = merchant cash advances and loans net of allowance (XBRL), year-ends through 2023 and quarter-ends "
+        "from 2025. This tab ignores the as-of quarter.")
+
+    k = st.columns(4)
+    k[0].metric(f"Transaction & loan losses (TTM, {cur_c.quarter})", usd(cur_c.tll_ttm), delta(cur_c.tll_ttm, yago_c.tll_ttm),
+                delta_color="inverse", border=True)
+    k[1].metric("Losses as bps of GMV (TTM)", f"{cur_c.tll_bps_gmv:.1f} bps",
+                f"{cur_c.tll_bps_gmv - yago_c.tll_bps_gmv:+.1f} bps YoY", delta_color="inverse", border=True)
+    k[2].metric("Losses as % of gross profit (TTM)", pct(cur_c.tll_pct_gp), delta(cur_c.tll_pct_gp, yago_c.tll_pct_gp, "pp"),
+                delta_color="inverse", border=True)
+    k[3].metric("Losses as bps of Payments GMV (TTM)", f"{cur_c.tll_bps_payments_gmv:.1f} bps",
+                f"{cur_c.tll_bps_payments_gmv - yago_c.tll_bps_payments_gmv:+.1f} bps YoY", delta_color="inverse", border=True,
+                help="Chargebacks and fraud only arise on volume Shopify processes, so Payments GMV is the closer base "
+                     "(Capital losses are included in the numerator too).")
+    k = st.columns(4)
+    k[0].metric(f"Capital book, net ({bk.name:%b %Y})", usd(bk.capital_receivables),
+                None if bk_y is None else delta(bk.capital_receivables, bk_y.capital_receivables), delta_color="off", border=True)
+    k[1].metric("Allowance % of gross book", pct(bk.allowance_pct_gross),
+                None if bk_y is None else delta(bk.allowance_pct_gross, bk_y.allowance_pct_gross, "pp"), delta_color="inverse",
+                border=True, help="Allowance for credit losses ÷ (net book + allowance).")
+    k[2].metric("Capital book % of equity", pct(bk.pct_equity, 0),
+                None if bk_y is None else delta(bk.pct_equity, bk_y.pct_equity, "pp"), delta_color="inverse", border=True)
+    k[3].metric("Capital book % of revenue (TTM)", pct(bk.pct_rev_ttm, 0),
+                None if bk_y is None else delta(bk.pct_rev_ttm, bk_y.pct_rev_ttm, "pp"), delta_color="off", border=True)
+
+    lo = lq.loc["2021":, "tll_bps_gmv"]
+    st.markdown((
+        ("- **Losses are growing faster than volume.** " if cur_c.tll_bps_gmv > yago_c.tll_bps_gmv + 0.5 else
+           "- **Losses have stabilised relative to volume.** " if cur_c.tll_bps_gmv >= yago_c.tll_bps_gmv - 0.5 else
+           "- **Losses are growing slower than volume.** ")
+        + f"Transaction and loan losses were {usd(cur_c.tll_ttm)} over the last "
+        f"twelve months ({delta(cur_c.tll_ttm, yago_c.tll_ttm).replace(' YoY', '')} vs a year earlier), "
+        f"{cur_c.tll_bps_gmv:.1f} bps of GMV ({yago_c.tll_bps_gmv:.1f} a year earlier; low of {lo.min():.1f} bps in "
+        f"{lq.loc[lo.idxmin(), 'quarter']}). "
+        f"They absorb {pct(cur_c.tll_pct_gp)} of gross profit.\n"
+        f"- **The Capital book is the driver to watch.** Net merchant advances and loans reached {usd(bk.capital_receivables)} "
+        f"at {bk.name:%B %Y}"
+        + (f", {bk.yoy:+.0%} in a year" if pd.notna(bk.yoy) else "")
+        + f", {pct(bk.pct_equity, 0)} of shareholders' equity (from {pct(cb.loc[cb.index.year == 2021, 'pct_equity'].iloc[0], 0)} at "
+        f"the end of 2021). Its allowance is {pct(bk.allowance_pct_gross)} of the gross book.\n"
+        f"- **Not split in the filings:** Shopify reports payments losses and Capital credit losses as one line, so the "
+        f"two risks cannot be separated quarter by quarter.\n"
+        f"- **Single quarters are lumpy** (for example Q2 2022 and Q3 2025); read the trailing-twelve-month ratios."
+    ).replace("$", "\\$"))
+
+    c1, c2 = st.columns(2)
+    with c1:
+        fig = go.Figure()
+        fig.add_bar(x=cq.index, y=cq.tll / 1e6, name="Transaction & loan losses", marker_color=S1,
+                    customdata=cq.tll_derived.map({True: " (Q4 derived: year − Q1–Q3)", False: ""}),
+                    hovertemplate="$%{y:,.1f}M%{customdata}")
+        fig.update_layout(title=dict(text="Transaction and loan losses (quarterly)", font=dict(color=INK, size=15)),
+                          showlegend=False)
+        fig = style(fig, "$,.0f")
+        fig.update_yaxes(ticksuffix="M")
+        show(fig, table_of(cq, {"tll": ("Losses", usd), "tll_ttm": ("TTM", usd), "tll_yoy": ("TTM YoY", pct),
+                                "tll_derived": ("Q4 derived", lambda x: "yes" if x else "")}), "cr1")
+    with c2:
+        fig = go.Figure()
+        line(fig, lq.index, lq.tll_bps_gmv, "bps of GMV", S1, ".1f", short="GMV")
+        line(fig, lq.index, lq.tll_bps_payments_gmv, "bps of Payments GMV", S2, ".1f", short="Payments GMV")
+        fig.update_layout(title=dict(text="Losses per $ of volume (TTM, basis points)", font=dict(color=INK, size=15)))
+        fig = style(fig, ".0f", ytitle="bps")
+        show(fig, table_of(lq, {"tll_bps_gmv": ("bps of GMV", "{:.1f}".format),
+                                "tll_bps_payments_gmv": ("bps of Payments GMV", "{:.1f}".format)}), "cr2")
+
+    c1, c2 = st.columns(2)
+    with c1:
+        fig = go.Figure()
+        line(fig, lq.index, lq.tll_pct_gp, "% of gross profit", S1, ".1%", short="Gross profit")
+        line(fig, lq.index, lq.tll_pct_rev, "% of revenue", S2, ".1%", short="Revenue")
+        fig.update_layout(title=dict(text="Losses as a share of revenue and gross profit (TTM)", font=dict(color=INK, size=15)))
+        show(style(fig, ".0%"), table_of(lq, {"tll_pct_gp": ("% gross profit", pct), "tll_pct_rev": ("% revenue", pct)}), "cr3")
+    with c2:
+        fig = go.Figure()
+        fig.add_bar(x=cb.index, y=cb.capital_receivables / 1e9, name="Net book", marker_color=S1, hovertemplate="$%{y:,.2f}B")
+        fig.add_bar(x=cb.index, y=cb.capital_allowance / 1e9, name="Allowance for losses", marker_color=S2,
+                    hovertemplate="$%{y:,.2f}B")
+        fig.update_layout(barmode="stack", title=dict(text="Shopify Capital: advances and loans", font=dict(color=INK, size=15)))
+        fig.update_traces(marker_line=dict(color="white", width=1))
+        fig = style(fig, "$,.1f")
+        fig.update_yaxes(ticksuffix="B")
+        show(fig, pd.DataFrame({"Net book": cb.capital_receivables.map(usd), "Allowance": cb.capital_allowance.map(usd),
+                                "Allowance % gross": cb.allowance_pct_gross.map(pct), "YoY": cb.yoy.map(pct),
+                                "Loss provision (FY, cash flow)": cb.loss_provision_fy.map(usd)}
+                               ).rename_axis("Date").rename(index=lambda d: f"{d:%Y-%m-%d}"), "cr4")
+        st.caption("Allowance is tagged in XBRL for 2017–2020 and from 2024; gaps are years where it is not.")
+
+    fig = go.Figure()
+    line(fig, cb.index, cb.pct_equity, "% of shareholders' equity", S1, ".0%", short="Equity")
+    line(fig, cb.index, cb.pct_rev_ttm, "% of revenue (TTM)", S2, ".0%", short="Revenue")
+    fig.update_traces(mode="lines+markers", marker=dict(size=8, line=dict(color="white", width=2)), selector=dict(mode="lines"))
+    fig.update_layout(title=dict(text="Capital book relative to the company", font=dict(color=INK, size=15)))
+    show(style(fig, ".0%", height=320), pd.DataFrame({"% equity": cb.pct_equity.map(pct), "% revenue (TTM)": cb.pct_rev_ttm.map(pct),
+                                                       "bps of GMV (TTM)": cb.bps_gmv_ttm.map("{:.0f}".format)}
+                                                      ).rename_axis("Date").rename(index=lambda d: f"{d:%Y-%m-%d}"), "cr5")
+
+# ---------------------------------------------------------------- peers
+
+PEER_GREY = "#a0a0a0"
+PEER_METRICS = {  # key -> (label, format, higher is better)
+    "revenue_growth": ("Revenue growth", ".0%", True),
+    "gross_margin": ("Gross margin", ".0%", True),
+    "operating_margin": ("GAAP operating margin", ".0%", True),
+    "fcf_margin": ("Free cash flow margin", ".0%", True),
+    "fcf_less_sbc_margin": ("FCF − SBC margin", ".0%", True),
+    "rule_of_40": ("Rule of 40 (growth + FCF margin)", ".0%", True),
+    "sbc_pct": ("Stock-based comp % of revenue", ".1%", False),
+    "sm_pct": ("Sales & marketing % of revenue", ".0%", False),
+    "rd_pct": ("R&D % of revenue", ".0%", False),
+    "share_growth": ("Diluted share growth", ".1%", False),
+}
+
+with tab_peer:
+    pm = load_peers(data_mtime())
+    st.subheader("Shopify against its peers")
+    st.caption(
+        "Annual 10-K / 20-F figures from SEC XBRL, calendar fiscal years. Peers: **BigCommerce** (now Commerce.com) and "
+        "**Wix** (commerce and website software), **Etsy** (marketplace), **Global-E** (cross-border checkout, a Shopify "
+        "partner) and **Amazon** as a scale reference (it tags no S&M or R&D line). Free cash flow = operating cash flow − "
+        "capital expenditure as tagged; Wix has not tagged property purchases since 2021, so its FCF there is before them. "
+        "Shopify's figures here use the same tags as its peers. This tab ignores the as-of quarter.")
+
+    key = st.selectbox("Metric", list(PEER_METRICS), format_func=lambda k_: PEER_METRICS[k_][0], key="peer_metric")
+    label, fmt, hib = PEER_METRICS[key]
+    latest = int(pm.loc[pm.company == "Shopify", "fy"].max())
+    snap = pm[pm.fy == latest].set_index("company")[key].dropna().sort_values(ascending=True)
+    trend = pm[pm.fy >= 2019].pivot_table(index="fy", columns="company", values=key)
+
+    c1, c2 = st.columns(2)
+    with c1:
+        fig = go.Figure(go.Bar(
+            x=snap.values, y=snap.index, orientation="h",
+            marker_color=[S1 if c_ == "Shopify" else PEER_GREY for c_ in snap.index],
+            text=[format(v, fmt) for v in snap.values], textposition="outside", textfont=dict(color=INK2),
+            cliponaxis=False, hovertemplate=f"%{{y}}: %{{x:{fmt}}}<extra></extra>"))
+        fig.update_layout(title=dict(text=f"{label}, FY{latest}", font=dict(color=INK, size=15)), showlegend=False,
+                          hovermode="closest")
+        fig = style(fig, height=340)
+        fig.update_xaxes(tickformat=fmt, showgrid=True, gridcolor=GRID, zeroline=True, zerolinecolor=AXIS)
+        fig.update_yaxes(gridcolor="white", rangemode="normal")
+        fig.update_layout(margin=dict(r=60))
+        rank = list(snap.sort_values(ascending=not hib).index).index("Shopify") + 1 if "Shopify" in snap else None
+        show(fig, snap.map(lambda v: format(v, fmt)).rename(label).rename_axis("Company").to_frame(), "peer1")
+        if rank:
+            st.caption(f"Shopify ranks {rank} of {len(snap)} on this metric in FY{latest} "
+                       f"({'higher' if hib else 'lower'} is better).")
+    with c2:
+        fig = go.Figure()
+        ends = {}
+        for c_ in [c for c in trend.columns if c != "Shopify"] + ["Shopify"]:  # Shopify drawn last, on top
+            color_ = S1 if c_ == "Shopify" else PEER_GREY
+            line(fig, trend.index, trend[c_], c_, color_, fmt, label_end=False)
+            s_ = trend[c_].dropna()
+            if len(s_):
+                fig.add_trace(go.Scatter(x=[s_.index[-1]], y=[s_.iloc[-1]], mode="markers", showlegend=False, hoverinfo="skip",
+                                         marker=dict(color=color_, size=8, line=dict(color="white", width=2))))
+                ends[c_] = (s_.index[-1], s_.iloc[-1])
+        # end labels, nudged apart so close values stay readable
+        vals = trend.stack().dropna()
+        gap = (vals.max() - vals.min()) * 0.075 or 0.01
+        placed = []
+        for c_, (x_, y_) in sorted(ends.items(), key=lambda kv: kv[1][1]):
+            y_lab = max(y_, placed[-1] + gap) if placed else y_
+            placed.append(y_lab)
+            fig.add_annotation(x=x_, y=y_lab, text=c_, showarrow=False, xanchor="left", xshift=8,
+                               font=dict(color=INK if c_ == "Shopify" else INK2, size=12))
+        fig.update_layout(margin=dict(r=110))
+        fig.update_layout(title=dict(text=f"{label}, FY2019–FY{latest}", font=dict(color=INK, size=15)), showlegend=False)
+        fig = style(fig, fmt, height=340)
+        fig.update_layout(margin=dict(r=110))
+        fig.update_yaxes(rangemode="normal")
+        fig.update_xaxes(dtick=1)
+        show(fig, trend.map(lambda v: "n/a" if pd.isna(v) else format(v, fmt)).rename_axis("Year"), "peer2")
+
+    st.markdown(f"**All metrics, FY{latest}**")
+    tbl = pm[pm.fy == latest].set_index("company")
+    order = ["Shopify"] + [c for c in tbl.index if c != "Shopify"]
+    out = pd.DataFrame({"Revenue": tbl.revenue.map(usd)})
+    for k_, (lab, f_, _) in PEER_METRICS.items():
+        out[lab] = tbl[k_].map(lambda v, f_=f_: "n/a" if pd.isna(v) else format(v, f_))
+    out["Capex basis"] = tbl.capex_basis
+    st.dataframe(out.loc[order].rename_axis("Company"), width="stretch")
+    st.caption(
+        "Limits: peers differ in model (Etsy and Amazon are marketplaces/retailers that report take-rate revenue or "
+        "gross sales; Global-E records merchant-of-record fees), so margins are comparable as owner economics, not as "
+        "product benchmarks. Share growth leaves out IPO and split years. GMV and merchant counts are company-specific "
+        "and not tagged in XBRL, so they are not compared here.")
+
 # ---------------------------------------------------------------- LTV build
 with tab_ltv:
     st.subheader("LTV = revenue per merchant × gross margin ÷ churn")
@@ -890,6 +1261,89 @@ with tab_gmv:
                          "mrr": ("MRR", usd), "mrr_per_merchant": ("MRR / merchant", lambda x: f"${x:,.2f}")}), "gmv5")
     st.caption("Merchants are customers here. Shopify disclosed year-end paying merchants for FY2016–FY2021, when MRR per "
                "merchant held at $47–$54 a month. Later counts are MRR ÷ MRR per merchant, with the sidebar uplift applied from Q2 2023.")
+
+    # ------------------------------------------------ Shopify Payments
+    st.subheader("Shopify Payments")
+    pv_all = load_payments(data_mtime())
+    pv = pv_all.loc[:i]
+    cur_p_, yago_p = pv.iloc[-1], pv.shift(4).iloc[-1]
+    st.caption(
+        "Payments GMV is the volume processed through Shopify Payments, stated in every MD&A since Q2 2018 "
+        "(\"the Shopify Payments penetration rate was 68%, resulting in GMV of $81.4 billion\"). Penetration here is Payments "
+        "GMV ÷ GMV, which is more precise than the rounded rate in the text. A quarter not stated (Q1 2018, Q4 from 2024) is "
+        "the full year minus the other three. Merchant solutions revenue also includes non-payments items (Capital, "
+        "shipping, partner revenue), so revenue per $ of Payments GMV is an upper bound on the payments rate.".replace("$", "\\$"))
+    k = st.columns(4)
+    k[0].metric(f"Payments penetration ({cur_p_.quarter})", pct(cur_p_.penetration), delta(cur_p_.penetration, yago_p.penetration, "pp"),
+                border=True)
+    k[1].metric("Payments GMV (TTM)", usd(cur_p_.payments_gmv_ttm), delta(cur_p_.payments_gmv_ttm, yago_p.payments_gmv_ttm), border=True)
+    k[2].metric("Merchant solutions revenue per $ of Payments GMV (TTM)", pct(cur_p_.ms_per_payments_gmv_ttm, 2),
+                delta(cur_p_.ms_per_payments_gmv_ttm, yago_p.ms_per_payments_gmv_ttm, "pp2"), border=True)
+    k[3].metric("Merchant solutions take rate (TTM)", pct(cur_p_.ms_rate_ttm, 2),
+                f"{cur_p_.d_take_rate * 1e4:+.1f} bps YoY: penetration {cur_p_.penetration_effect * 1e4:+.1f}, "
+                f"rate {cur_p_.rate_effect * 1e4:+.1f}", delta_color="off", border=True,
+                help="Merchant solutions revenue ÷ GMV = penetration × revenue per $ of Payments GMV.")
+    dd = pv.dropna(subset=["d_take_rate"])
+    d3 = dd.loc[dd.index > dd.index[-1] - pd.DateOffset(years=3)]
+    st.markdown((
+        f"- **Penetration keeps rising:** {pct(cur_p_.penetration, 0)} of GMV went through Shopify Payments in {cur_p_.quarter}, "
+        f"up from {pct(pv.penetration.iloc[0], 0)} in {pv.quarter.iloc[0]}.\n"
+        f"- **Penetration is doing the work:** averaged over the last three years, rising penetration added "
+        f"{d3.penetration_effect.mean() * 1e4:+.1f} bps a year to the merchant solutions take rate, while revenue per $ "
+        f"processed moved {d3.rate_effect.mean() * 1e4:+.1f} bps a year. The take rate is "
+        f"{pct(cur_p_.ms_rate_ttm, 2)} of GMV, {cur_p_.d_take_rate * 1e4:+.1f} bps vs a year earlier."
+    ).replace("$", "\\$"))
+
+    c1, c2 = st.columns(2)
+    with c1:
+        fig = go.Figure()
+        fig.add_bar(x=pv.index, y=pv.payments_gmv / 1e9, name="Shopify Payments", marker_color=S1, hovertemplate="$%{y:,.1f}B")
+        fig.add_bar(x=pv.index, y=pv.other_gmv / 1e9, name="Other gateways", marker_color=S2, hovertemplate="$%{y:,.1f}B")
+        fig.update_layout(barmode="stack", title=dict(text="GMV by how it was processed (quarterly)", font=dict(color=INK, size=15)))
+        fig.update_traces(marker_line=dict(color="white", width=1))
+        fig = style(fig, "$,.0f")
+        fig.update_yaxes(ticksuffix="B")
+        show(fig, table_of(pv, {"payments_gmv": ("Payments GMV", usd), "other_gmv": ("Other GMV", usd),
+                                "payments_gmv_yoy": ("Payments GMV YoY", pct),
+                                "payments_gmv_derived": ("Derived", lambda x: "yes" if x else "")}), "pay1")
+    with c2:
+        fig = go.Figure()
+        line(fig, pv.index, pv.penetration, "Penetration (quarter)", S1, ".1%", label_end=False)
+        fig.update_layout(title=dict(text="Shopify Payments penetration: Payments GMV ÷ GMV", font=dict(color=INK, size=15)),
+                          showlegend=False)
+        fig = style(fig, ".0%")
+        fig.update_yaxes(rangemode="normal")
+        show(fig, table_of(pv, {"penetration": ("Penetration", pct), "pen_ttm": ("TTM", pct)}), "pay2")
+
+    c1, c2 = st.columns(2)
+    with c1:
+        h_ = pv.dropna(subset=["ms_rate_ttm"])
+        fig = go.Figure()
+        line(fig, h_.index, h_.ms_per_payments_gmv_ttm, "Revenue per $ of Payments GMV", S1, ".2%", short="Per $ Payments GMV")
+        line(fig, h_.index, h_.ms_rate_ttm, "Revenue per $ of total GMV", S2, ".2%", short="Per $ total GMV")
+        fig.update_layout(title=dict(text="Merchant solutions revenue per $ of volume (TTM)", font=dict(color=INK, size=15)))
+        fig = style(fig, ".1%")
+        fig.update_yaxes(rangemode="normal")
+        show(fig, table_of(h_, {"ms_per_payments_gmv_ttm": ("Per $ Payments GMV", lambda x: pct(x, 2)),
+                                "ms_rate_ttm": ("Per $ GMV", lambda x: pct(x, 2)), "pen_ttm": ("Penetration (TTM)", pct)}), "pay3")
+    with c2:
+        fig = go.Figure()
+        fig.add_bar(x=dd.index, y=dd.penetration_effect * 1e4, name="Penetration effect", marker_color=S1,
+                    hovertemplate="%{y:+.1f} bps")
+        fig.add_bar(x=dd.index, y=dd.rate_effect * 1e4, name="Rate effect", marker_color=S2, hovertemplate="%{y:+.1f} bps")
+        fig.add_trace(go.Scatter(x=dd.index, y=dd.d_take_rate * 1e4, name="Total change", mode="markers",
+                                 marker=dict(color=INK, size=8, line=dict(color="white", width=2)),
+                                 hovertemplate="%{y:+.1f} bps"))
+        fig.update_layout(barmode="relative", title=dict(text="Why the merchant solutions take rate moved (YoY, bps)",
+                                                         font=dict(color=INK, size=15)))
+        fig.update_traces(marker_line=dict(color="white", width=1), selector=dict(type="bar"))
+        fig = style(fig, "+.0f", ytitle="bps")
+        fig.update_yaxes(rangemode="normal")
+        show(fig, table_of(dd, {"d_take_rate": ("Change (bps)", lambda x: f"{x * 1e4:+.1f}"),
+                                "penetration_effect": ("Penetration effect", lambda x: f"{x * 1e4:+.1f}"),
+                                "rate_effect": ("Rate effect", lambda x: f"{x * 1e4:+.1f}")}), "pay4")
+        st.caption("Change in TTM merchant solutions revenue ÷ GMV vs a year earlier = Δpenetration × average rate + "
+                   "Δrate × average penetration (the two add up exactly).")
 
 # ---------------------------------------------------------------- sensitivity
 with tab_sens:

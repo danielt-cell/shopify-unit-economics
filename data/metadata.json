@@ -1,5 +1,5 @@
 {
-  "refreshed_at_utc": "2026-12-21 13:21",
+  "refreshed_at_utc": "2026-12-21 13:54",
   "latest_quarter": "2026 Q3",
   "latest_filing_date": "2026-11-03",
   "new_filings_parsed": 0,
@@ -27,5 +27,6 @@
     2024,
     2025
   ],
+  "payments_quarters": 35,
   "market_panel_through": "2026-09-30"
 }

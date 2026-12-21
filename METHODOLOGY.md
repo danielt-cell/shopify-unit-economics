@@ -72,6 +72,44 @@ from text is reconciled against XBRL wherever both exist (see the data-quality t
 - Coverage differs by market (EU G47.91 counts only online/mail-order retailers), but each series is consistent over time.
   Japan is annual (quarters = a quarter of the year; years after the latest survey extend its growth rate).
 
+**Per share (Per share tab)**
+
+- **Shares:** weighted-average diluted shares from XBRL (basic-and-diluted before 2019, when losses made them equal). Values
+  from filings made before the 10-for-1 split of 28 June 2022 are multiplied by 10; later filings restate earlier years.
+  FY2016 onward (first full year after the May 2015 IPO).
+- **FCF** = operating cash flow − capital expenditure. **FCF − SBC** charges stock-based compensation as if paid in cash.
+  **Net cash** = cash + marketable securities − convertible notes, at year-end; equity stakes and the Capital loan book are
+  excluded. Shopify has not repurchased shares, so dilution is not offset.
+
+**Shopify Payments (GMV & take rate tab)**
+
+- **Payments GMV** is parsed from the MD&A sentence stating the penetration rate and the GMV facilitated using Shopify
+  Payments for the quarter (Q2 2018 onward). Q1 2018 and Q4 of years whose annual filing states only the full year are the
+  year minus the other three quarters. **Penetration** = Payments GMV ÷ GMV.
+- **Decomposition:** merchant solutions revenue ÷ GMV = penetration × merchant solutions revenue per dollar of Payments GMV (TTM).
+  The YoY change = Δpenetration × average rate + Δrate × average penetration, which adds up exactly. Merchant solutions also
+  includes Capital, shipping and partner revenue, so the "rate" is an upper bound on payments pricing.
+
+**Credit risk (Credit risk tab)**
+
+- **Transaction and loan losses** (payments chargebacks/fraud plus Shopify Capital credit losses, one line) is read from the
+  MD&A results table from 2020 and from the eight-quarter table back to Q2 2018; Q4 = year − Q1–Q3 when not stated.
+  Ratios use TTM sums: bps of GMV, bps of Payments GMV, % of revenue and of gross profit.
+- **Capital book** = merchant cash advances and loans, net of allowance (XBRL `NotesAndLoansReceivableNetCurrent`), at
+  year-ends to 2023 and quarter-ends from 2025; allowance where tagged (2017–2020, 2024 on). Loss provision is the
+  cash-flow add-back (`ProvisionForDoubtfulAccounts`). Originations and charge-offs are not consistently tagged, so loss
+  rates on the book itself are not computed.
+
+**Peers (Peers tab)**
+
+- Annual 10-K / 20-F / 40-F XBRL facts for Shopify, BigCommerce (Commerce.com), Wix, Etsy, Global-E and Amazon, preferred
+  tag first and the latest filing for restated years. FCF = operating cash flow − (property and equipment purchases +
+  capitalised software where tagged); the capex basis is shown per company. Wix has not tagged property purchases since
+  2021. Amazon tags no S&M or R&D line. Diluted share growth above ±50% (IPO conversions, splits) is left out.
+
+**Upmarket mix.** Shopify does not disclose Plus or enterprise MRR, GMV or merchant counts, only qualitative statements,
+so the dashboard has no upmarket panel.
+
 **Limitations.** Churn and the acquisition share of S&M are not disclosed, so they are inputs, and the sensitivity tab shows
 how much they matter. Averages hide a skewed base: a small number of Plus and enterprise merchants generate a large share of GMV.
 Gross profit is consolidated, so it includes non-merchant items such as Shopify Capital interest. Q2 2020 MRR excluded merchants
