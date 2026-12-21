@@ -832,10 +832,13 @@ with tab_ps:
         fig = go.Figure()
         line(fig, yrs, ps.revenue_ps, "Revenue per share", S1, "$,.2f", short="Revenue")
         line(fig, yrs, ps.gross_profit_ps, "Gross profit per share", S2, "$,.2f", short="Gross profit")
-        fig.update_layout(title=dict(text="Revenue and gross profit per diluted share", font=dict(color=INK, size=15)))
+        line(fig, yrs, ps.fcf_less_sbc_ps, "FCF − SBC per share", S3, "$,.2f", short="FCF − SBC")
+        fig.update_layout(title=dict(text="Revenue, gross profit and FCF − SBC per diluted share", font=dict(color=INK, size=15)))
         fig = style(fig, "$,.0f")
+        fig.update_yaxes(rangemode="normal")
         fig.update_xaxes(dtick=1)
         show(fig, pd.DataFrame({"Revenue / share": ps.revenue_ps.map(ps_fmt), "Gross profit / share": ps.gross_profit_ps.map(ps_fmt),
+                                "FCF − SBC / share": ps.fcf_less_sbc_ps.map(ps_fmt),
                                 "GMV / share": ps.gmv_ps.map(lambda x: ps_fmt(x, 0)),
                                 "Revenue / share growth": ps.revenue_ps_growth.map(pct)}).rename_axis("Year"), "ps1")
     with c2:
